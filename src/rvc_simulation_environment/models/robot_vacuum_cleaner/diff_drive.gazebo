@@ -10,7 +10,7 @@
             <!--- Enable/Disable publishing of tfs -->
             <publishOdomTF>$(arg publish_tfs)</publishOdomTF>
             <publishTf>$(arg publish_tfs)</publishTf>
-            <publishWheelTF>$(arg publish_tfs)</publishWheelTF>
+            <publishWheelTF>false</publishWheelTF>
             <publishWheelJointState>true</publishWheelJointState>
 
             <!-- Plugin update rate in Hz -->

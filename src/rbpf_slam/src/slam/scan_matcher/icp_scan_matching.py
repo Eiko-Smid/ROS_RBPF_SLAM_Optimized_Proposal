@@ -127,7 +127,7 @@ def compute_normals_numba(points, indices):
 
 # TODO: Delte this, no speedup gained. Also adapt the initalization function and erase it from there!
 @njit(cache=True, nogil=True)
-def prepare_system_point_to_plane_numba(
+def prepare_system_point_to_line_numba(
     transformation_parameter: np.ndarray,
     latest_new_data: np.ndarray,
     true_data_pointpairs: np.ndarray,
@@ -136,9 +136,9 @@ def prepare_system_point_to_plane_numba(
     epsilon: float = 1e-9,
 ):
     """
-    Prepare the weighted point-to-plane least-squares system used by ICP.
+    Prepare the weighted point-to-line least-squares system used by ICP.
 
-    For every valid correspondence, this function computes the point-to-plane
+    For every valid correspondence, this function computes the point-to-line
     residual and its Jacobian. It then accumulates:
 
         H = sum(weight * J.T @ J)
@@ -186,7 +186,7 @@ def prepare_system_point_to_plane_numba(
         Gradient vector with shape (3, 1).
 
     squared_error : float
-        Sum of squared point-to-plane residuals over all valid correspondences.
+        Sum of squared point-to-line residuals over all valid correspondences.
 
     Notes
     -----
@@ -273,7 +273,7 @@ def prepare_system_point_to_plane_numba(
         diff_x = x - true_x
         diff_y = y - true_y
 
-        # Point-to-plane residual:
+        # Point-to-line residual:
         #
         #     e = n.T @ (scan_point - map_point)
         #
@@ -440,7 +440,7 @@ class ICPStopCondition:
 
         Parameters:
         ----------
-            mean_err: The current mean error metric (e.g., mean point to plane distance between cleaned correspondences).
+            mean_err: The current mean squared point-to-line residual over the cleaned correspondences.
             dtransformation: The change in transformation (translation and rotation) from the last iteration.
         
         Returns:
@@ -514,7 +514,7 @@ class ICPStopCondition:
 
 class IterativeClosestPoint():
     '''
-    Implements the point-to-plane ICP algorithm for scan matching. The main method is 'find_transformation', which
+    Implements the point-to-line ICP algorithm for 2D scan matching. The main method is 'find_transformation', which
     takes two point clouds as input and returns the transformation parameters that best align the new data points to
     the true data points. The class also includes methods for outlier rejection, normal computation, and information
     storage for analysis and debugging.
@@ -1165,7 +1165,7 @@ class IterativeClosestPoint():
 
 
     @staticmethod
-    def compute_jacobian_point_to_plane(normal: np.ndarray, theta: float, point: np.ndarray) -> np.ndarray:        
+    def compute_jacobian_point_to_line(normal: np.ndarray, theta: float, point: np.ndarray) -> np.ndarray:
         theta = float(np.asarray(theta).item())
         x= point.item(0)
         y= point.item(1)
@@ -1175,7 +1175,7 @@ class IterativeClosestPoint():
         return np.array([[x_normal, y_normal, third_element]])
 
 
-    def prepare_system_point_to_plane(
+    def prepare_system_point_to_line(
             self, 
             transformation_parameter: np.ndarray,
             latest_new_data: np.ndarray,
@@ -1184,9 +1184,10 @@ class IterativeClosestPoint():
             true_data_normals: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray, float]:
         '''
-        Prepares the system of equations for the point-to-plane ICP algorithm. Checks if the inputs are valid and computes the Hessian
-        matrix H and the gradient vector g for the least squares problem. Also computes the squared error (point to plane) for the
-        current correspondences.
+        Prepare the point-to-line least-squares system for ICP.
+
+        Validate the inputs and compute the Hessian, gradient, and sum of
+        squared point-to-line residuals for the current correspondences.
         '''
         # Init Hessian Matrix and gradient
         H = np.zeros((3, 3))
@@ -1213,7 +1214,7 @@ class IterativeClosestPoint():
             # Compute the distance error between the transformed new point and the true point
             distance_error= new_data_point - true_data_point            
             
-            # Compute point to plane error by projecting the distance error onto the normal vector
+            # Project the displacement onto the reference line's normal.
             normal_error= np.dot(normal, distance_error)
             if not np.isfinite(normal_error):
                 continue
@@ -1222,7 +1223,7 @@ class IterativeClosestPoint():
             weight = 1 / (1 + normal_error**2)
             
             # Compute jacobian matrix
-            J= self.compute_jacobian_point_to_plane(normal, transformation_parameter[self.IDX_THETA], new_data_point)
+            J= self.compute_jacobian_point_to_line(normal, transformation_parameter[self.IDX_THETA], new_data_point)
 
             if not np.all(np.isfinite(J)):
                 continue
@@ -1237,7 +1238,7 @@ class IterativeClosestPoint():
         return H, g, squared_error
 
 
-    def prepare_system_point_to_plane_vec(
+    def prepare_system_point_to_line_vec(
         self,
         transformation_parameter,
         latest_new_data,
@@ -1246,8 +1247,7 @@ class IterativeClosestPoint():
         true_data_normals
     ):
         '''
-        Preppares the system of equations for the point-to-plane ICP algorithm in a vectorized way (faster). Method computes the gradient 
-        vector g and the Hessian matrix H to minimize the point-to-plane error for the given correspondences later on.
+        Compute the point-to-line least-squares system for ICP using vectorized operations.
 
         Parameters
         ----------
@@ -1269,7 +1269,7 @@ class IterativeClosestPoint():
             g: np.ndarray
                 3x1 numpy array representing the gradient vector of the least squares problem.
             squared_error: float
-                The sum of squared point-to-plane errors for the current correspondences.
+                The sum of squared point-to-line residuals for the current correspondences.
         '''
 
         if len(correspondences) == 0:
@@ -1308,10 +1308,10 @@ class IterativeClosestPoint():
         if new_pts.shape[0] == 0:
             return np.zeros((3,3)), np.zeros((3,1)), 0.0
 
-        # Distance error
+        # Compute vector between new points and true points
         diff = new_pts - true_pts
 
-        # Point-to-plane error
+        # Compute point-to-line residuals
         normal_error = np.sum(normals * diff, axis=1)
 
         valid_mask = np.isfinite(normal_error)
@@ -1663,7 +1663,7 @@ class IterativeClosestPoint():
                 
             # Prepare the system
             start_t_prepare_system = time.perf_counter()
-            H, g, squared_error = self.prepare_system_point_to_plane_vec(
+            H, g, squared_error = self.prepare_system_point_to_line_vec(
                 transformation,
                 latest_new_data,
                 true_data_pointpairs,
@@ -1672,7 +1672,7 @@ class IterativeClosestPoint():
             )   
 
             # cleaned_corresp = np.asarray(cleaned_corresp, dtype=np.int64)
-            # H, g, squared_error = prepare_system_point_to_plane_numba(
+            # H, g, squared_error = prepare_system_point_to_line_numba(
             #     transformation_parameter=transformation,
             #     latest_new_data=latest_new_data,
             #     true_data_pointpairs=true_data_pointpairs,

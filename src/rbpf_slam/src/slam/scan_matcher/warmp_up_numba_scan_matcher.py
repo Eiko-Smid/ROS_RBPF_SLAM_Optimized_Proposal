@@ -6,7 +6,7 @@ import numpy as np
 
 from .icp_scan_matching import (
     compute_normals_numba,
-    prepare_system_point_to_plane_numba,
+    prepare_system_point_to_line_numba,
 )
 from .ogm_scan_matching import (
     extract_map_numba,
@@ -58,15 +58,15 @@ def warm_up_compute_normals_numba() -> None:
         )
 
 
-def warm_up_prepare_system_point_to_plane_numba() -> None:
-    """Compile the point-to-plane system kernel and validate its small system."""
+def warm_up_prepare_system_point_to_line_numba() -> None:
+    """Compile the point-to-line kernel and validate it on a small system."""
     transformation = np.zeros((3, 1), dtype=np.float64)
     latest_new_data = np.array([[1.0, 1.0]], dtype=np.float64)
     true_data_pointpairs = np.array([[1.0, 0.0]], dtype=np.float64)
     correspondences = np.array([[0, 0]], dtype=np.int64)
     true_data_normals = np.array([[0.0, 1.0]], dtype=np.float64)
 
-    hessian, gradient, squared_error = prepare_system_point_to_plane_numba(
+    hessian, gradient, squared_error = prepare_system_point_to_line_numba(
         transformation_parameter=transformation,
         latest_new_data=latest_new_data,
         true_data_pointpairs=true_data_pointpairs,
@@ -86,19 +86,19 @@ def warm_up_prepare_system_point_to_plane_numba() -> None:
 
     if not np.allclose(hessian, expected_hessian, rtol=1e-12, atol=1e-12):
         raise RuntimeError(
-            "prepare_system_point_to_plane_numba warm-up failed: "
-            "the Hessian does not match the expected point-to-plane system."
+            "prepare_system_point_to_line_numba warm-up failed: "
+            "the Hessian does not match the expected point-to-line system."
         )
 
     if not np.allclose(gradient, expected_gradient, rtol=1e-12, atol=1e-12):
         raise RuntimeError(
-            "prepare_system_point_to_plane_numba warm-up failed: "
-            "the gradient does not match the expected point-to-plane system."
+            "prepare_system_point_to_line_numba warm-up failed: "
+            "the gradient does not match the expected point-to-line system."
         )
 
     if not np.isclose(squared_error, 1.0, rtol=1e-12, atol=1e-12):
         raise RuntimeError(
-            "prepare_system_point_to_plane_numba warm-up failed: "
+            "prepare_system_point_to_line_numba warm-up failed: "
             f"expected squared error 1.0, received {squared_error}."
         )
 
@@ -218,7 +218,7 @@ def warm_up_numba_scan_matcher() -> None:
     """Warm up and validate every Numba kernel used by the scan matcher."""
     print("\nWarming up Numba functions for scan matcher.")
     warm_up_compute_normals_numba()
-    warm_up_prepare_system_point_to_plane_numba()
+    warm_up_prepare_system_point_to_line_numba()
     warm_up_update_map_numba_inf_free_space()
     warm_up_extract_map_numba()
     print("All Numba functions for scan matcher warmed up successfully.")
